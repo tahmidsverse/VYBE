@@ -61,4 +61,10 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.24.6")
+    implementation("com.github.TeamNewPipe:nanojson:1.7")
+    implementation("org.mozilla:rhino:1.7.15")
+    implementation("org.jsoup:jsoup:1.17.2")
+    implementation("com.google.code.findbugs:jsr305:3.0.2")
 }
