@@ -15,18 +15,22 @@ android {
         versionName = "2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    signingConfigs {
-        create("personal") {
-            storeFile = rootProject.file("signing/vybe.jks")
-            storePassword = "vybe-personal"
-            keyAlias = "vybe"
-            keyPassword = "vybe-personal"
+    // The signing key and passwords come from the environment and are never committed.
+    val keystore = System.getenv("VYBE_KEYSTORE")
+    if (!keystore.isNullOrEmpty()) {
+        signingConfigs {
+            create("personal") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("VYBE_STORE_PASSWORD")
+                keyAlias = System.getenv("VYBE_KEY_ALIAS")
+                keyPassword = System.getenv("VYBE_KEY_PASSWORD")
+            }
         }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("personal")
+            signingConfig = signingConfigs.findByName("personal") ?: signingConfigs.getByName("debug")
         }
     }
     buildFeatures { compose = true }
