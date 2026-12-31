@@ -10,6 +10,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
 import android.view.KeyEvent
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -172,15 +175,28 @@ class DeviceTest {
         assertNull(Downloads.localUri(context, track.id))
     }
 
+    @get:Rule val compose = createEmptyComposeRule()
+
     @Test fun screenshots() {
         val out = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         ActivityScenario.launch(MainActivity::class.java).use {
-            Thread.sleep(8000)
+            val c = connect()
+            main { c.setMediaItems(listOf(local("Sample track").mediaItem(context))); c.prepare(); c.play() }
             fun shot(name: String) {
+                compose.mainClock.advanceTimeBy(500)
+                Thread.sleep(1500)
                 val bitmap = inst.uiAutomation.takeScreenshot() ?: return
                 File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
-            shot("home")
+            Thread.sleep(8000)
+            shot("1-home")
+            for ((i, tab) in listOf("Search", "Library", "Downloads").withIndex()) {
+                compose.onNodeWithText(tab).performClick()
+                shot("${i + 2}-$tab")
+            }
+            compose.onNodeWithText("Sample track").performClick()
+            shot("5-player")
+            main { c.pause(); c.release() }
         }
     }
 }
