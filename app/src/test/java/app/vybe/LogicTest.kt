@@ -37,4 +37,12 @@ class LogicTest {
         val t = Archive.parseItem("id", body) { it }
         assertEquals(listOf("https://archive.org/download/id/1.mp3", "https://archive.org/download/id/2.mp3"), t.map { it.uri })
     }
+
+    @Test fun youtubeTrackRoundTripsThroughJson() {
+        val t = Track("yt:abc", "vybe://yt/abc", "Song", "Artist", videoId = "abc")
+        val back = Track.from(t.json())
+        assertEquals("abc", back.videoId)
+        assertTrue(back.youtube)
+        assertFalse(back.online)
+    }
 }
