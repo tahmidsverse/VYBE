@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
@@ -12,12 +13,17 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import java.io.IOException
 
 /** The single playback engine for local, online and downloaded tracks. */
 @UnstableApi
@@ -27,6 +33,7 @@ class PlaybackService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private var waitingForNetwork = false
     private var failures = 0
+    private var ytRetryFor: String? = null
 
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) {
@@ -49,7 +56,20 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
+
+        val resolving = ResolvingDataSource.Factory(DefaultDataSource.Factory(this)) { spec ->
+            val uri = spec.uri
+            if (uri.scheme == "vybe" && uri.host == "yt") {
+                val videoId = uri.pathSegments.firstOrNull()
+                    ?: throw IOException("Bad YouTube uri: $uri")
+                spec.withUri(Uri.parse(YtStreams.resolve(videoId)))
+            } else {
+                spec
+            }
+        }
+
         player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
@@ -73,7 +93,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val callback = object : MediaSession.Callback {
-        // Controllers cannot pass file locations across processes, so rebuild them from the track data.
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -112,18 +131,30 @@ class PlaybackService : MediaSessionService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
+                ytRetryFor = null
                 failures = 0
                 player.currentMediaItem?.track()?.let(Store::played)
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val track = player.currentMediaItem?.track()
+            if (track?.youtube == true && ytRetryFor != track.id &&
+                (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                    error.cause is HttpDataSource.InvalidResponseCodeException)
+            ) {
+                ytRetryFor = track.id
+                YtStreams.invalidate(track.videoId)
+                player.seekTo(player.currentMediaItemIndex, player.currentPosition.coerceAtLeast(0))
+                player.prepare()
+                return
+            }
             if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
             ) {
                 waitingForNetwork = true
             } else if (player.hasNextMediaItem() && ++failures <= 3) {
-                // Unavailable or unreadable recording: move on.
                 player.seekToNextMediaItem()
                 player.prepare()
             }
@@ -152,7 +183,7 @@ class PlaybackService : MediaSessionService() {
             player.playbackState != Player.STATE_ENDED
         VybeWidget.show(this, track, playing, null)
         val art = track?.art?.takeIf { it.isNotEmpty() } ?: return
-        val loading = session?.bitmapLoader?.loadBitmap(android.net.Uri.parse(art)) ?: return
+        val loading = session?.bitmapLoader?.loadBitmap(Uri.parse(art)) ?: return
         loading.addListener(
             {
                 val bitmap = runCatching { loading.get() }.getOrNull()
