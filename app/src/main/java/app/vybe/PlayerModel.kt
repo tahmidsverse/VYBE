@@ -16,6 +16,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,8 +40,10 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     val songs get() = allLocal.filter { it.folder !in Store.hiddenFolders }
 
     var results by mutableStateOf(listOf<Recording>()); private set
+    var ytResults by mutableStateOf(listOf<Track>()); private set
     var searching by mutableStateOf(false); private set
     var searchError by mutableStateOf("")
+    var ytError by mutableStateOf("")
     var featured by mutableStateOf(listOf<Recording>()); private set
     private var searchJob: Job? = null
 
@@ -92,18 +95,40 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     fun search(text: String) {
         searchJob?.cancel()
         searchError = ""
-        if (text.isBlank()) { results = emptyList(); searching = false; return }
+        ytError = ""
+        if (text.isBlank()) {
+            results = emptyList()
+            ytResults = emptyList()
+            searching = false
+            return
+        }
         searching = true
         searchJob = viewModelScope.launch {
             delay(600)
-            try {
-                results = Archive.search(text)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                results = emptyList()
-                searchError = "Could not reach Internet Archive. Check your connection and try again."
+            val archiveJob = async {
+                try {
+                    Archive.search(text)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
             }
+            val ytJob = async {
+                try {
+                    Yt.search(text)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            val a = archiveJob.await()
+            val y = ytJob.await()
+            results = a.orEmpty()
+            if (a == null) searchError = "Could not reach Internet Archive. Check your connection and try again."
+            ytResults = y.orEmpty()
+            if (y == null) ytError = "Could not reach YouTube Music. Check your connection and try again."
             searching = false
         }
     }
