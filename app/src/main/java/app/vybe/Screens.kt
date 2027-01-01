@@ -66,6 +66,14 @@ fun SearchScreen(m: PlayerModel, go: (Screen) -> Unit) {
         }
         if (text.isNotBlank() && !m.searching && m.searchError.isEmpty() && m.results.isEmpty()) item { Note("No open-licensed recordings found.") }
         if (text.isNotBlank()) items(m.results) { RecordingRow(it, go) }
+
+        if (text.isNotBlank()) item { Header("YouTube Music") }
+        if (m.ytError.isNotEmpty()) item {
+            Note(m.ytError)
+            TextButton({ m.search(text) }) { Text("Retry") }
+        }
+        if (text.isNotBlank() && !m.searching && m.ytError.isEmpty() && m.ytResults.isEmpty()) item { Note("No YouTube Music results.") }
+        if (text.isNotBlank()) tracks(m, m.ytResults)
     }
 }
 
